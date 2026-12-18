@@ -107,7 +107,7 @@ internal fun rememberTouchExplorationEnabled(): Boolean {
 }
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class CatchUpDriftShaderState {
-    val shader = RuntimeShader(SHADER)
+    val shader = RuntimeShader(CatchUpDriftRenderer.SHADER)
     val brush = ShaderBrush(shader)
 }
 
