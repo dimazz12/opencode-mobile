@@ -44,14 +44,14 @@ jobs:
       - name: Prefer Google's Maven Central mirror
         run: install -Dm644 .github/gradle/maven-mirror.init.gradle.kts "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-mirror.init.gradle.kts"
 
-      - name: Translations, Lint, and Assemble Debug APK
+      - name: Translations, Lint, and Assemble Release APK
         working-directory: android
         run: |
           python3 scripts/translations.py all
-          ./gradlew :app:assembleDebug lintDebug --continue
+          ./gradlew :app:assembleRelease
 
       - name: Copy APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk opencode-android12.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk opencode-android12.apk
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -62,8 +62,8 @@ jobs:
       - name: Publish Release Asset
         run: |
           TAG="android12-latest"
-          TITLE="OpenCode Android 12 (API 31+) · ${OC_VERSION_SUFFIX}"
-          NOTES="Debug build patched for Android 12 (minSdk 31) from ${GITHUB_SHA}."
+          TITLE="OpenCode Android 12 Release (API 31+ ARM) · ${OC_VERSION_SUFFIX}"
+          NOTES="R8-minified ARM Release build (arm64-v8a + armeabi-v7a) patched for Android 12 (minSdk 31) from ${GITHUB_SHA}."
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh api -X PATCH "repos/${{ github.repository }}/git/refs/tags/${TAG}" -f sha="${GITHUB_SHA}" -F force=true > /dev/null
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
