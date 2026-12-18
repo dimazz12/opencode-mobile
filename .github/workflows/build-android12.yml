@@ -48,7 +48,7 @@ jobs:
         working-directory: android
         run: |
           python3 scripts/translations.py all
-          ./gradlew :app:assembleDebug lintDebug
+          ./gradlew :app:assembleDebug lintDebug --continue
 
       - name: Copy APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk opencode-android12.apk
