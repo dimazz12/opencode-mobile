@@ -3,7 +3,9 @@ package ai.opencode.feature.drawer.catchup
 import ai.opencode.core.motion.rememberReduceMotion
 import ai.opencode.core.ui.OpenCodeTheme
 import android.graphics.RuntimeShader
+import android.os.Build
 import android.view.accessibility.AccessibilityManager
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -38,6 +40,7 @@ import kotlin.math.min
  */
 @Composable
 fun CatchUpDriftFieldView(isFinished: Boolean, modifier: Modifier = Modifier) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val isStill = rememberReduceMotion() || rememberTouchExplorationEnabled()
     val isDark = OpenCodeTheme.colors.isDark
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -69,7 +72,7 @@ fun CatchUpDriftFieldView(isFinished: Boolean, modifier: Modifier = Modifier) {
 
     Canvas(modifier.clearAndSetSemantics {}) {
         val scale = density.density
-        val shader = renderer.update(
+        val brush = renderer.updateBrush(
             widthPx = size.width,
             heightPx = size.height,
             scale = scale,
@@ -81,7 +84,7 @@ fun CatchUpDriftFieldView(isFinished: Boolean, modifier: Modifier = Modifier) {
             safeTopPx = safeTop.toFloat(),
             safeBottomPx = safeBottom.toFloat(),
         ) ?: return@Canvas
-        drawRect(ShaderBrush(shader))
+        drawRect(brush)
     }
 }
 
@@ -102,12 +105,18 @@ internal fun rememberTouchExplorationEnabled(): Boolean {
     }
     return enabled
 }
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class CatchUpDriftShaderState {
+    val shader = RuntimeShader(SHADER)
+    val brush = ShaderBrush(shader)
+}
+
 /** Owns the shader and its uniforms. */
 internal class CatchUpDriftRenderer {
-    private val shader = RuntimeShader(SHADER)
+    private val shaderState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) CatchUpDriftShaderState() else null
     private val startTime = clock()
 
-    fun update(
+    fun updateBrush(
         widthPx: Float,
         heightPx: Float,
         scale: Float,
@@ -118,7 +127,10 @@ internal class CatchUpDriftRenderer {
         isDark: Boolean,
         safeTopPx: Float,
         safeBottomPx: Float,
-    ): RuntimeShader? {
+    ): ShaderBrush? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val state = shaderState ?: return null
+        val shader = state.shader
         if (widthPx < 1 || heightPx < 1 || scale <= 0) return null
         val widthPt = widthPx / scale
         val heightPt = heightPx / scale
@@ -164,7 +176,7 @@ internal class CatchUpDriftRenderer {
         shader.setFloatUniform("youCore", palette[3], palette[4], palette[5], 1f)
         shader.setFloatUniform("agent", palette[6], palette[7], palette[8], 1f)
         shader.setFloatUniform("agentCore", palette[9], palette[10], palette[11], 1f)
-        return shader
+        return state.brush
     }
 
     companion object {

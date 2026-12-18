@@ -3,8 +3,11 @@ package ai.opencode.feature.settings.onboarding
 import ai.opencode.core.tuning.AnimationTimeScale
 import ai.opencode.core.tuning.TunableSpring
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -46,6 +49,12 @@ internal class ResonanceSpring(var value: Double) {
         velocity = 0.0
     }
 }
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal class ResonanceShaderState(
+    val ground: RuntimeShader,
+    val mark: RuntimeShader,
+)
 
 /**
  * Springs the field's channels toward the scene and draws it: [ResonanceFieldCells] lights the
@@ -368,8 +377,7 @@ internal class ResonanceFieldRenderer {
      */
     fun draw(
         canvas: Canvas,
-        ground: RuntimeShader,
-        mark: RuntimeShader,
+        shaders: ResonanceShaderState?,
         scene: ResonanceFieldScene,
         now: Double,
         width: Float,
@@ -405,7 +413,7 @@ internal class ResonanceFieldRenderer {
             }
         }
         val frame = shown
-        if (frame.hasContent) drawFrame(canvas, frame, ground, mark, width, height)
+        if (frame.hasContent) drawFrame(canvas, frame, shaders, width, height)
     }
 
     /** Stops the worker thread. */
@@ -414,24 +422,36 @@ internal class ResonanceFieldRenderer {
         worker = null
     }
 
-    private fun drawFrame(canvas: Canvas, frame: ResonanceFieldFrame, ground: RuntimeShader, mark: RuntimeShader, width: Float, height: Float) {
+    private fun drawFrame(canvas: Canvas, frame: ResonanceFieldFrame, shaders: ResonanceShaderState?, width: Float, height: Float) {
         val c = frame.cells
         val k = frame.density
         val dark = frame.dark
         val wc = ResonanceFieldCells.sat(c.wc)
         val we = ResonanceFieldCells.sat(c.we)
         if (frame.over < 1f) {
-            ground.setFloatUniform("k", k)
-            ground.setFloatUniform("mc", c.markX, c.markY)
-            ground.setFloatUniform("dark", dark)
-            ground.setFloatUniform("wc", wc)
-            ground.setFloatUniform("we", we)
-            ground.setFloatUniform("vis", frame.visible)
-            ground.setFloatUniform("ground", 1f - frame.over)
-            ground.setFloatUniform("paper", frame.paperR, frame.paperG, frame.paperB)
-            ground.setFloatUniform("ember", frame.emberR, frame.emberG, frame.emberB)
-            groundPaint.shader = ground
-            canvas.drawRect(0f, 0f, width, height, groundPaint)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shaders != null) {
+                val ground = shaders.ground
+                ground.setFloatUniform("k", k)
+                ground.setFloatUniform("mc", c.markX, c.markY)
+                ground.setFloatUniform("dark", dark)
+                ground.setFloatUniform("wc", wc)
+                ground.setFloatUniform("we", we)
+                ground.setFloatUniform("vis", frame.visible)
+                ground.setFloatUniform("ground", 1f - frame.over)
+                ground.setFloatUniform("paper", frame.paperR, frame.paperG, frame.paperB)
+                ground.setFloatUniform("ember", frame.emberR, frame.emberG, frame.emberB)
+                groundPaint.shader = ground
+                canvas.drawRect(0f, 0f, width, height, groundPaint)
+            } else {
+                groundPaint.shader = null
+                groundPaint.color = Color.argb(
+                    ((1f - frame.over) * 255f).toInt().coerceIn(0, 255),
+                    (frame.paperR * 255f).toInt().coerceIn(0, 255),
+                    (frame.paperG * 255f).toInt().coerceIn(0, 255),
+                    (frame.paperB * 255f).toInt().coerceIn(0, 255),
+                )
+                canvas.drawRect(0f, 0f, width, height, groundPaint)
+            }
         }
 
         if (frame.vertexCount > 0) {
@@ -452,7 +472,8 @@ internal class ResonanceFieldRenderer {
         }
 
         val markAlpha = frame.visible * (1f - frame.over)
-        if (markAlpha > 0.002f) {
+        if (markAlpha > 0.002f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shaders != null) {
+            val mark = shaders.mark
             mark.setFloatUniform("k", k)
             mark.setFloatUniform("mc", c.markX, c.markY)
             mark.setFloatUniform("mu", MU.toFloat())

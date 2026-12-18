@@ -13,7 +13,9 @@ import android.graphics.BitmapShader
 import android.graphics.ColorSpace
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
 import android.util.Half
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -159,6 +161,11 @@ object DotScopePalette {
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class DotScopeShaderState {
+    val shader = RuntimeShader(DotScopeShaders.dotScopeFragment)
+}
+
 /**
  * Steps the scope's simulation at a fixed rate and draws the lit grid. A plain object, one per
  * mounted scope. Configuration and publication are main thread only; simulation and half-float
@@ -187,7 +194,7 @@ class DotScopeRenderer private constructor() {
     var isQuiet = false
         private set
 
-    private val shader = RuntimeShader(DotScopeShaders.dotScopeFragment)
+    private val shaderState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) DotScopeShaderState() else null
     private var grid: DotScopeGrid? = null
     private var field = FloatArray(0)
     private var bitmap: Bitmap? = null
@@ -251,6 +258,8 @@ class DotScopeRenderer private constructor() {
             // withContext. A handoff/reset also rejects an old surface's completed frame.
             if (generation != clockGeneration) return@withLock false
             PerfTrace.section("dot_scope_publish") {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@withLock false
+                val shader = shaderState?.shader ?: return@withLock false
                 pixels?.let { bitmap?.copyPixelsFromBuffer(it) }
                 if (bitmap !== publishedBitmap) {
                     val input = BitmapShader(checkNotNull(bitmap), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
@@ -258,7 +267,7 @@ class DotScopeRenderer private constructor() {
                     shader.setInputBuffer("field", input)
                     publishedBitmap = bitmap
                 }
-                setUniforms(grid, mode, isDark, state)
+                setUniforms(shader, grid, mode, isDark, state)
                 if (brush == null) brush = ShaderBrush(shader)
             }
             true
@@ -328,7 +337,8 @@ class DotScopeRenderer private constructor() {
         buffer.rewind()
     }
 
-    private fun setUniforms(grid: DotScopeGrid, mode: DotScopeMode, isDark: Boolean, state: FrameState) {
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun setUniforms(shader: RuntimeShader, grid: DotScopeGrid, mode: DotScopeMode, isDark: Boolean, state: FrameState) {
         val palette = DotScopePalette.pearlPalette(isDark)
         val isDictation: Boolean
         val window: FloatArray
@@ -366,6 +376,7 @@ class DotScopeRenderer private constructor() {
          * at most once a launch.
          */
         fun prepare() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
             if (prepared) return
             prepared = true
             Thread { runCatching { RuntimeShader(DotScopeShaders.dotScopeFragment) } }.start()
@@ -385,9 +396,12 @@ class DotScopeRenderer private constructor() {
         /** Whether display frame [frame] draws: all of them, or every other one while quiet. */
         fun drawsFrame(isQuiet: Boolean, frame: Long): Boolean = !isQuiet || frame % 2 == 0L
 
-        fun make(): DotScopeRenderer? = runCatching { DotScopeRenderer() }
-            .onFailure { AppLog.voice.error("dot_scope_shader_failed type=${it.javaClass.simpleName}") }
-            .getOrNull()
+        fun make(): DotScopeRenderer? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+            return runCatching { DotScopeRenderer() }
+                .onFailure { AppLog.voice.error("dot_scope_shader_failed type=${it.javaClass.simpleName}") }
+                .getOrNull()
+        }
 
         /**
          * A 6.4 s exchange: you speak, a beat, the agent answers, a beat. Each voice is a

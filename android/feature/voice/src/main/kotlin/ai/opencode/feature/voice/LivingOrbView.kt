@@ -8,7 +8,9 @@ import android.graphics.BitmapShader
 import android.graphics.ColorSpace
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
 import android.util.Half
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -152,6 +154,11 @@ fun LivingOrbView(config: LivingOrbConfig, modifier: Modifier = Modifier, isHidd
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class WispOrbShaderState {
+    val shader = RuntimeShader(WispOrbShaders.wispOrbFragment)
+}
+
 /**
  * Steps [WispOrbSim] at display rate and draws a frame: [WispOrbCells] lights every LED, then
  * [WispOrbShaders] rasterises the lens. A plain object, one per mounted orb; main thread only.
@@ -159,7 +166,7 @@ fun LivingOrbView(config: LivingOrbConfig, modifier: Modifier = Modifier, isHidd
  * Android: the cell kernel runs on the CPU and its cells reach the shader as a half-float bitmap.
  */
 class WispOrbRenderer private constructor() {
-    private val shader = RuntimeShader(WispOrbShaders.wispOrbFragment)
+    private val shaderState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) WispOrbShaderState() else null
     private val sim = WispOrbSim()
     private var columns = 0
     /** Each cell's fast and slow phosphor for both voices, kept between frames. */
@@ -197,14 +204,18 @@ class WispOrbRenderer private constructor() {
         val texture = createBitmap(max(1, 2 * next), max(1, next), Bitmap.Config.RGBA_F16, hasAlpha = true, colorSpace = ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB))
         bitmap = texture
         pixels = ByteBuffer.allocateDirect(max(1, 2 * next) * max(1, next) * 8).order(ByteOrder.nativeOrder())
-        val input = BitmapShader(texture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_NEAREST }
-        shader.setInputBuffer("cells", input)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val input = BitmapShader(texture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_NEAREST }
+            shaderState?.shader?.setInputBuffer("cells", input)
+        }
         columns = next
         brush = null
     }
 
     /** Steps (or stills) the orb for the frame at [nowSeconds] and uploads it. */
     fun render(nowSeconds: Double, pixelWidth: Int, pixelHeight: Int, scale: Float): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val shader = shaderState?.shader ?: return false
         if (pixelWidth < 1 || pixelHeight < 1 || scale <= 0f) return false
         val tuning = tuning.clamped()
         prepare(tuning.columns)
@@ -308,7 +319,10 @@ class WispOrbRenderer private constructor() {
         /** `WISP_TRACE`. */
         const val traceCount = 64
 
-        fun make(): WispOrbRenderer? = runCatching { WispOrbRenderer() }.getOrNull()
+        fun make(): WispOrbRenderer? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+            return runCatching { WispOrbRenderer() }.getOrNull()
+        }
     }
 }
 

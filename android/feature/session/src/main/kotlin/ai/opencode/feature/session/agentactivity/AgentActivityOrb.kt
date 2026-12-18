@@ -1,5 +1,8 @@
 package ai.opencode.feature.session.agentactivity
 
+import android.os.Build
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
@@ -201,6 +204,32 @@ object AgentActivityOrb {
         val m = margin(sizeDp) * density
         val side = box + 2 * m
         val packed = pack(field, cells, area = side, size = sizeDp, density = density, dark = dark, out = scratch)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val originX = packed.header0[0]
+            val originY = packed.header0[1]
+            val pitch = packed.header0[2]
+            val a0 = packed.header1[3]
+            translate((size.width - box) / 2 - m, (size.height - box) / 2 - m) {
+                for (i in 0 until 49) {
+                    val base = i * 4
+                    val dotSize = packed.cells[base + 3]
+                    if (dotSize <= 0f) continue
+                    val p = packed.cells[base].coerceIn(0f, 1f)
+                    val accent = packed.cells[base + 2].coerceIn(0f, 1f)
+                    val r = i / 7
+                    val c = i % 7
+                    val cx = originX + (c + 0.5f) * pitch
+                    val cy = originY + (r + 0.5f) * pitch
+                    val radius = (0.25f + 0.17f * p) * pitch * dotSize
+                    val red = packed.neutral[0] * (1f - accent) + packed.accent[0] * accent
+                    val green = packed.neutral[1] * (1f - accent) + packed.accent[1] * accent
+                    val blue = packed.neutral[2] * (1f - accent) + packed.accent[2] * accent
+                    val alpha = (a0 + (1f - a0) * p).coerceIn(0f, 1f)
+                    drawCircle(color = Color(red, green, blue, alpha), radius = radius, center = Offset(cx, cy))
+                }
+            }
+            return
+        }
         val shader = AgentActivityShaders.orbShader
         shader.setFloatUniform("header0", packed.header0)
         shader.setFloatUniform("header1", packed.header1)

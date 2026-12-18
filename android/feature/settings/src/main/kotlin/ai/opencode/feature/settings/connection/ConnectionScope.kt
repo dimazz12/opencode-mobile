@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.lifecycle.Lifecycle
@@ -127,6 +131,12 @@ internal data class ScopeColor(val r: Float, val g: Float, val b: Float, val a: 
 
 internal data class ScopePalette(val main: ScopeColor, val mainCore: ScopeColor, val alert: ScopeColor, val alertCore: ScopeColor)
 
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class ConnectionScopeShaderState {
+    val shader = RuntimeShader(ConnectionScopeShaders.CONNECTION_SCOPE_FRAGMENT)
+    val brush = ShaderBrush(shader)
+}
+
 /**
  * Rasterises the trace on the CPU each frame and draws the lit grid. A plain object owned by the
  * view (per-frame motion lives here, not in a reducer).
@@ -166,8 +176,7 @@ internal class ConnectionScopeRenderer {
     var highContrast = false
 
     private val raster = ConnectionTraceRaster()
-    private val shader = RuntimeShader(ConnectionScopeShaders.CONNECTION_SCOPE_FRAGMENT)
-    private val brush = ShaderBrush(shader)
+    private val shaderState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ConnectionScopeShaderState() else null
     private var grid: DotScopeGrid? = null
     /** Two fields, alternated per frame, so the render thread never reads one being written. */
     private var fields: List<Pair<Bitmap, BitmapShader>> = emptyList()
@@ -183,6 +192,7 @@ internal class ConnectionScopeRenderer {
         raster.reseed()
     }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun prepareGrid(scope: DrawScope): DotScopeGrid? {
         val width = scope.size.width.toInt()
         val height = scope.size.height.toInt()
@@ -203,6 +213,22 @@ internal class ConnectionScopeRenderer {
     }
 
     fun draw(scope: DrawScope, monitor: ConnectionMonitor) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val palette = palette(isDark, highContrast)
+            val target = ConnectionTraceTint.colors(monitor.health.display.status, isDark, highContrast)
+                ?: (palette.main to palette.mainCore)
+            val c = target.first
+            val y = scope.size.height / 2f
+            scope.drawLine(
+                color = Color(c.r, c.g, c.b, 0.7f),
+                start = Offset(0f, y),
+                end = Offset(scope.size.width, y),
+                strokeWidth = 2f * scope.density,
+            )
+            return
+        }
+        val state = shaderState ?: return
+        val shader = state.shader
         val grid = prepareGrid(scope) ?: return
         if (fields.isEmpty()) return
         val (bitmap, fieldShader) = fields[frameIndex]
@@ -237,7 +263,7 @@ internal class ConnectionScopeRenderer {
         shader.setFloatUniform("mainCore", mainCore.r, mainCore.g, mainCore.b, mainCore.a)
         shader.setFloatUniform("alertTint", palette.alert.r, palette.alert.g, palette.alert.b, palette.alert.a)
         shader.setFloatUniform("alertCore", palette.alertCore.r, palette.alertCore.g, palette.alertCore.b, palette.alertCore.a)
-        scope.drawRect(brush)
+        scope.drawRect(state.brush)
     }
 }
 
